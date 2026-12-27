@@ -7,8 +7,8 @@ import { useLocalStorage } from './useLocalStorage.js'
 const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
 
 export default function App() {
-  const [tasks, setTasks] = useLocalStorage('tasks', [])
-  const [theme, setTheme] = useLocalStorage('theme', prefersDark ? 'dark' : 'light')
+  const [tasks, setTasks] = useLocalStorage('react-tasks:tasks', [])
+  const [theme, setTheme] = useLocalStorage('react-tasks:theme', prefersDark ? 'dark' : 'light')
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
 
