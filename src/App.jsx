@@ -1,96 +1,118 @@
-import { useEffect, useState } from 'react'
-import TaskForm from './components/TaskForm.jsx'
-import TaskItem from './components/TaskItem.jsx'
-import { FILTERS } from './constants.js'
-import { useLocalStorage } from './useLocalStorage.js'
+import { useState } from 'react'
+import Plate from './Plate.jsx'
+import RecipeDialog from './RecipeDialog.jsx'
+import { products, recipes } from './recipes.js'
+import { useSavedList } from './useSavedList.js'
 
-const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+const recipeIds = recipes.map((recipe) => recipe.id)
 
 export default function App() {
-  const [tasks, setTasks] = useLocalStorage('react-tasks:tasks', [])
-  const [theme, setTheme] = useLocalStorage('react-tasks:theme', prefersDark ? 'dark' : 'light')
-  const [filter, setFilter] = useState('all')
-  const [search, setSearch] = useState('')
+  const [have, toggleProduct, clearProducts] = useSavedList('products', products)
+  const [favorites, toggleFavorite] = useSavedList('favorites', recipeIds)
+  const [onlyFavorites, setOnlyFavorites] = useState(false)
+  const [quick, setQuick] = useState(false)
+  const [openId, setOpenId] = useState(null)
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-  }, [theme])
+  const opened = recipes.find((recipe) => recipe.id === openId)
+  const missingFor = (recipe) =>
+    recipe.ingredients.map(([name]) => name).filter((name) => !have.includes(name))
 
-  const doneCount = tasks.filter((task) => task.done).length
-  const query = search.trim().toLowerCase()
-  const visibleTasks = tasks.filter(
-    (task) =>
-      (filter === 'all' || (filter === 'done') === task.done) &&
-      task.title.toLowerCase().includes(query),
-  )
-
-  const addTask = (task) =>
-    setTasks((prev) => [{ ...task, id: Date.now(), done: false }, ...prev])
-
-  const updateTask = (id, changes) =>
-    setTasks((prev) => prev.map((task) => (task.id === id ? { ...task, ...changes } : task)))
-
-  const removeTask = (id) => setTasks((prev) => prev.filter((task) => task.id !== id))
-
-  const clearDone = () => setTasks((prev) => prev.filter((task) => !task.done))
+  // Сначала рецепты, для которых не хватает меньше всего продуктов.
+  const visible = recipes
+    .map((recipe) => ({ recipe, missing: missingFor(recipe) }))
+    .filter(
+      ({ recipe }) =>
+        (!onlyFavorites || favorites.includes(recipe.id)) && (!quick || recipe.time <= 30),
+    )
+    .sort((a, b) => (have.length ? a.missing.length - b.missing.length : 0))
 
   return (
-    <main className="app">
-      <header className="header">
-        <div>
-          <h1>Мои задачи</h1>
-          <p className="muted">
-            {tasks.length ? `Готово ${doneCount} из ${tasks.length}` : 'Список пока пуст'}
-          </p>
+    <>
+      <header className="hero">
+        <div className="wrap">
+          <h1>Что приготовить?</h1>
+          <p>Отметьте продукты, которые есть дома. Подходящие рецепты поднимутся наверх.</p>
+          <div className="products" role="group" aria-label="Продукты дома">
+            {products.map((name) => (
+              <button
+                key={name}
+                className="chip"
+                aria-pressed={have.includes(name)}
+                onClick={() => toggleProduct(name)}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+          {have.length > 0 && (
+            <button className="text-button" onClick={clearProducts}>
+              Сбросить выбор ({have.length})
+            </button>
+          )}
         </div>
-        <button className="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-          {theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
-        </button>
       </header>
 
-      <progress
-        className="progress"
-        value={doneCount}
-        max={tasks.length || 1}
-        aria-label="Выполнено задач"
-      />
-
-      <TaskForm onAdd={addTask} />
-
-      <div className="toolbar">
-        <div className="filters" role="group" aria-label="Фильтр задач">
-          {Object.entries(FILTERS).map(([key, label]) => (
-            <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
-              {label}
-            </button>
-          ))}
+      <main className="wrap">
+        <div className="bar">
+          <h2>Рецепты</h2>
+          <label>
+            <input type="checkbox" checked={quick} onChange={() => setQuick(!quick)} />
+            До 30 минут
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={onlyFavorites}
+              onChange={() => setOnlyFavorites(!onlyFavorites)}
+            />
+            Избранное ({favorites.length})
+          </label>
         </div>
-        <input
-          type="search"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Поиск"
-          aria-label="Поиск задач"
-        />
-      </div>
 
-      {visibleTasks.length > 0 ? (
-        <ul className="list">
-          {visibleTasks.map((task) => (
-            <TaskItem key={task.id} task={task} onUpdate={updateTask} onRemove={removeTask} />
+        {visible.length === 0 && (
+          <p className="empty">
+            {onlyFavorites && favorites.length === 0
+              ? 'Здесь появятся рецепты, которые вы добавите в избранное.'
+              : 'Таких рецептов нет. Снимите один из фильтров.'}
+          </p>
+        )}
+
+        <ul className="grid">
+          {visible.map(({ recipe, missing }) => (
+            <li key={recipe.id} className="card">
+              <Plate colors={recipe.colors} />
+              <h3>
+                <button className="card-open" onClick={() => setOpenId(recipe.id)}>
+                  {recipe.title}
+                </button>
+              </h3>
+              <p className="time">{recipe.time} минут</p>
+              {have.length > 0 && (
+                <p className={missing.length ? 'missing' : 'ready'}>
+                  {missing.length ? `Не хватает: ${missing.join(', ').toLowerCase()}` : 'Всё есть, можно готовить'}
+                </p>
+              )}
+              <button
+                className="button favorite"
+                aria-pressed={favorites.includes(recipe.id)}
+                aria-label={`${recipe.title}: избранное`}
+                onClick={() => toggleFavorite(recipe.id)}
+              >
+                {favorites.includes(recipe.id) ? 'В избранном' : 'В избранное'}
+              </button>
+            </li>
           ))}
         </ul>
-      ) : (
-        <p className="empty">
-          {tasks.length ? 'По этим условиям задач нет.' : 'Добавьте первую задачу в поле выше.'}
-        </p>
-      )}
+      </main>
 
-      {doneCount > 0 && (
-        <button className="button" onClick={clearDone}>
-          Удалить готовые ({doneCount})
-        </button>
+      {opened && (
+        <RecipeDialog
+          key={opened.id}
+          recipe={opened}
+          have={have}
+          onClose={() => setOpenId(null)}
+        />
       )}
-    </main>
+    </>
   )
 }
